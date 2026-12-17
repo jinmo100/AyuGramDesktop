@@ -8,16 +8,42 @@ description: "Build AyuGram Desktop locally on Windows with MSVC v14.44 and all 
 Complete the authorized native Windows Debug build through a fresh exit code, successful link log, and verified executable. A detached process or completed dependency stage is progress, not completion. Keep build writes under `E:\TBuild`; inspect existing artifacts before rebuilding dependencies.
 
 For GitHub portable test releases or failed-upload recovery, load [release-windows-ayugram](../release-windows-ayugram/SKILL.md); this skill owns dependency and compilation recovery. Prefer PowerShell 7 (`pwsh.exe`) for Windows orchestration and WSL launch commands; use Windows PowerShell 5.1 only for an evidenced compatibility requirement or when PowerShell 7 is unavailable.
+
+## 0. 本 fork 强制流程（中文，优先级最高）
+
+以下规则来自 2026-12-18 发布事故，任何构建、依赖准备或发布前必须逐条核对：
+
+### 资源边界（E 盘唯一）
+- 源码与相关笔记在当前 WSL 仓库维护；Windows 构建的源码副本、依赖、工具链、缓存、临时目录、构建输出、发布暂存全部只能在 `E:\TBuild`：`tdesktop\`、`Libraries\win64\`、`ThirdParty\`、`Temp\`、`NuGet\`、`tdesktop\out\`、`fork-release\`。
+- 不得把任何构建依赖装到 C: 或 F:，包括 Windows SDK、VS 组件和其他工具链；安装器默认位置在 C: 时不要直接运行，先确认能否重定向到 E:，做不到就停下来询问用户。
+- 构建相关临时文件、日志、截图一律放 `E:\TBuild\Temp` 或对应 E: 目录，不得写 `C:\Users\...\Temp`；不要把 C: 盘空间当构建缓冲。C: 上还有系统 pagefile，内存压力会让它膨胀；发现 C: 可用空间异常下降立即停下处理。启动前检查 C: 和 E: 的可用空间。
+- 不删除、不覆盖、不擅自修改 `E:\TBuild\Libraries`、`ThirdParty`、`out` 和已有依赖源码/补丁/缓存；需要更新依赖、改依赖源码（例如临时改 Cargo.toml）、清理目录或改 CMakeCache/编译参数时，先停止并取得用户明确同意。
+
+### 开始前
+- 先完整阅读本 skill、`AGENTS.md`、`release-windows-ayugram` 与 `verify-ayugram-on-device`；构建规则只以本仓库文档为准，不要凭记忆或听描述猜盘符。查资料用仓库文档和已知路径，禁止对整块大盘（尤其 1TB 级盘）递归 grep/find。
+- 核对目标 commit、E: 源码副本、递归子模块（不得有 `-`/`+`/`U`）、`Telegram/build/qt_version.py`、`prepare.py` 的版本、Windows SDK/Qt/工具链以及已有构建产物。
+- 待测试或待发布的 commit 必须与已验证构建的源码一致；若 dev 相对上次成功构建包含上游大合并或依赖换代（Qt 大版本、新 SDK、新子模块、被 yank 的 crate），不得按旧流程直接开跑：先向用户说明影响范围、必须重建的依赖和预计耗时，得到确认再开始。
+- 依赖准备、全量重建、Qt 或工具链安装等预计超过约 10 分钟的任务，先在对话中说明范围和预计时间；未说明前不要启动。
+
+### 构建中
+- 不得杀正在运行的 `cmake`/`MSBuild`/`cl`/`link`。MSBuild 增量记录（`.tlog`）在构建任务结束时才写入，中途终止会让下次从头重编；要改参数就等这次自然结束（成功或失败）。
+- 编译参数（`/FS`、`/MP` 数量、`CMAKE_CXX_FLAGS*`、`CMAKE_BUILD_PARALLEL_LEVEL`、`CL_MPCount`、vcxproj）“一次定好”。失败后不要反复改并发或加 flag 重试；每次改命令行都可能让 MSBuild 判定全部过期而全量重编。`/FS` 只缓解 PDB 写入并发，不解决内存不足；如需加 `/FS`，在正式构建前完成并在生成的 `.rsp` 中确认后再开始。
+- 内存：Debug PCH + PDB 很重；先查看 `\Memory\Committed Bytes`、`\Memory\Commit Limit` 和可用内存，再选并发。并行过高会触发 `C1060`、`C3859`、`C1090: PDB API call failed, error code '12'`、`error 1455`；出现这些错误不要盲重启，按内存不足处理、减少并发后一次性重跑，或停下来汇报 C: pagefile/内存余量问题。
+- 一个构建任务失败后先读**第一个**错误和完整日志，确认成功/失败状态再动手；同一问题连续失败两次、或明显超出预估时间，停止并汇报日志路径、首个错误原文、已试改动、仍在运行的进程、可选方案和预计耗时。
+- 不要同时启动两个发布/构建实例；启动前确认没有残留的发布脚本、cmake、MSBuild、cl、cargo 进程和锁文件。不要随意杀 `WmiPrvSE` 等系统进程，除非已定位它导致挂起（发布脚本检查 `AyuGram.exe` 会用到 `Get-CimInstance Win32_Process`）。
+
+---
+
 ## 1. Architecture & Storage Isolation
 
-Telegram / AyuGram Desktop is a heavy C++ project. Full compilation requires 50+ third-party static libraries (Qt 5.15, WebRTC, FFmpeg, OpenSSL, etc.) taking ~60GB of intermediate objects and debug symbols.
+Telegram / AyuGram Desktop is a heavy C++ project. Full compilation requires many third-party static libraries (Qt, WebRTC, FFmpeg, OpenSSL, etc.) and large intermediate objects/PDB. Qt version, submodule set and toolchain requirements are determined by the current source tree (inspect `Telegram/build/qt_version.py` and `prepare.py`); never assume old version numbers still apply.
 
 ### Directory Layout (Rooted at `E:\TBuild`)
 All build inputs, caches, and outputs must be strictly isolated to an NTFS partition with >= 80GB free space (`E:\TBuild`):
 
 ```text
 E:\TBuild\
-├── tdesktop\             # Full Git source checkout with all 36 submodules
+├── tdesktop\             # Git source checkout with required submodules (verify with git submodule status --recursive)
 │   ├── Telegram\
 │   └── out\Debug\        # Build outputs (AyuGram.exe; size varies by configuration)
 ├── Libraries\win64\      # Compiled third-party C++ static libraries
@@ -202,13 +228,18 @@ When working in Windows C++ build environments, adhere strictly to the **CMD Exe
 - **Windows inspection**: If the session UI tools cannot see Windows roots, PowerShell UI Automation can inspect `AutomationElement.FromHandle` for the exact checkout process and invoke named controls. Scope all queries/actions to that process; capture only the feature pane. Call `SetProcessDPIAware` before Win32 screenshots so UI Automation's screen rectangles agree with captured pixels.
 - A running checkout executable may belong to the user's test. Obtain explicit authorization before stopping it, verify its exact path immediately before termination, and preserve other clients. Stop further interaction when the user takes over testing.
 
+### Trap 21: 依赖换代与发布基线（2026-12-18 事故）
+- 事故：修复提交在已合并上游大版本的 dev 上，而验证构建在旧基线；发布时 CMake 要求新 Qt 大版本，进而发现 39 个依赖阶段缓存全部失效，触发全量依赖重建；期间又把新 Windows SDK 装到了 C: 盘、让 C: pagefile 膨胀，并多次杀掉进行中的构建，导致增量状态丢失、重复全量编译，耗时数小时。
+- 规则：发布前先核对源码差异、`qt_version.py`、`prepare.py`、子模块和现有 Qt/SDK；发现需要全量准备依赖时先向用户说明并获同意。Windows SDK 等新依赖也必须保留在 E: 盘方案内，不能默认装 C:；安装前确认 C: 剩余空间足够系统运行。
+- 规则：不要在构建中途反复 kill/重启或改并发/flag；失败后先读日志和内存状态，同一失败两次即停止汇报。
+
 ---
 
 ## 5. Standard Build Execution Workflow
 
 ### Step 1: Inspect and Select the Entry Point
 - [ ] Confirm the user requested a build. Read the checkout instructions and current build scripts; keep Release builds out of this workflow.
-- [ ] Verify the active source checkout, E: checkout HEAD and local changes, available E: disk space, MSVC/SDK, CMake, Python, and Qt prefix. The validated toolchain was MSVC 19.44 / v14.44, SDK 10.0.22621.0, Qt 5.15.19; inspect current requirements instead of treating these as permanent versions.
+- [ ] Verify the active source checkout, E: checkout HEAD and local changes, available E: disk space, MSVC/SDK, CMake, Python, and Qt prefix. Do not assume old toolchain/SDK/Qt versions still apply; read the current source requirements and installed environment (including `Telegram/build/qt_version.py` and CMake errors) before starting.
 - [ ] Initialize MSVC with `call vcvars64.bat` in the same CMD process that runs configure/build. Apply the E: temp and NuGet redirections from section 1 and create those directories if needed.
 - [ ] For a fresh environment, inspect and run `E:\TBuild\build_ayugram.bat`, including its `Telegram\build\prepare\win.bat skip-release silent` dependency step. For existing dependencies, use the incremental path. Recover a missing dependency individually after inspecting stage-selection behavior.
 - [ ] When source fixes originate in WSL, synchronize the intended files to the E: checkout, compare bytes, and retain unrelated existing edits.

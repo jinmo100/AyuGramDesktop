@@ -6,6 +6,20 @@ Avoid building the project.
 
 If you're asked to create a Pull Request, then clearly state in PR description that it was AI generated.
 
+## Windows 构建与发布流程（本 fork 专属，中文，必须遵守）
+
+- 代码和相关笔记（含 `.agents/notes/`、`.agents/skills/`、文档）都在当前 WSL 仓库维护并提交；Windows 构建不在这个 WSL 仓库进行。
+- Windows 构建树与全部构建相关依赖/产物/缓存/临时目录统一位于 `E:\TBuild`：`E:\TBuild\tdesktop`（源码副本）、`E:\TBuild\Libraries\win64`、`E:\TBuild\ThirdParty`、`E:\TBuild\Temp`、`E:\TBuild\NuGet`、`E:\TBuild\tdesktop\out`、`E:\TBuild\fork-release`。
+- 这条隔离约束覆盖 **Windows SDK、VS 组件等系统级构建依赖**：不得把任何新的构建依赖安装到 C: 或 F:，不得把构建临时文件、日志或截图写入 `C:\Users\...\Temp`，也不得让构建内存压力撑满 C: 盘的 pagefile/空间。安装器默认路径在 C: 时，先停下来确认是否能重定向到 E: 或询问用户，绝不允许默认装到 C:。
+- 开始任何构建或发布前，先完整阅读并逐条遵守 [.agents/skills/build-windows-ayugram/SKILL.md](.agents/skills/build-windows-ayugram/SKILL.md)；发布前读 [.agents/skills/release-windows-ayugram/SKILL.md](.agents/skills/release-windows-ayugram/SKILL.md)；真机验证读 [.agents/skills/verify-ayugram-on-device/SKILL.md](.agents/skills/verify-ayugram-on-device/SKILL.md)。
+- 预计超过约 10 分钟的构建、依赖准备或全量重建，开始前必须告诉用户范围、原因和预计耗时。遇到依赖换代（合并上游导致 Qt 大版本、新 Windows SDK、新子模块、被 yank 的 crate 等）时，先说明影响并取得确认，不得自行运行 `prepare.py` 做全量依赖重建。
+- 不得擅自修改、覆盖、删除或清理 `E:\TBuild\Libraries`、`E:\TBuild\ThirdParty`、`E:\TBuild\tdesktop\out`、已有依赖源码（例如临时改 Cargo.toml）、补丁、缓存和 `CMakeCache`/编译参数；需要这样做时先停下询问用户。
+- 正在运行的 `cmake`/`MSBuild`/`cl`/`link` 不得随意终止：MSBuild 增量记录在构建结束时才写入，杀掉会让下次从头重编。编译参数和并发数在构建前一次定好；不要在中途反复调整 `/FS`、`/MP`、`CL_MPCount`、`CMAKE_BUILD_PARALLEL_LEVEL` 或 `CMAKE_CXX_FLAGS*`。
+- 构建前检查 C: 与 E: 可用空间，以及 Windows 内存 commit 余量；根据余量选择低并发（Debug PCH/PDB 很重），不要让 C: 盘/pagefile 被撑满。出现 `C1090: PDB API call failed`、`C1060`、`C3859`、`error 1455` 等内存/PDB 错误时，不要盲重启或反复杀构建，按内存问题停下汇报并给出方案。
+- 同一步骤连续失败两次、或明显超出预估时间，立即停止并向用户汇报：目标 commit、日志路径、首个错误原文、已尝试改动、当前运行的进程（应为空）、可选方案与各自耗时。不要用整盘 grep/find（尤其 1TB 级盘）找线索，先查本仓库文档、笔记和已知路径。
+- 待发布 commit 必须与已验证的构建/测试源码完全一致；不能把基于旧基线的测试结果当作包含上游大合并的 dev 发布依据。测试/修复与对应笔记提交到当前仓库后，运行 `npm run verify-notes`；发布只走 `tools/release-windows.ps1` 门禁，且 E: 盘源码、子模块必须干净匹配。
+- 不要同时运行多个发布/构建实例；启动前确认没有残留的发布脚本/构建进程和锁文件。
+
 ## Build System Structure
 
 The build system expects this directory layout:
