@@ -235,6 +235,12 @@ ChatMemento::ChatMemento(
 	.history = commentsItem->history(),
 	.repliesRootId = commentsItem->id,
 }, commentId) {
+	if (!commentId) {
+		_list.setAroundPosition(Data::MinMessagePosition);
+		_list.setScrollTopState(ListMemento::ScrollTopState{
+			Data::MinMessagePosition
+		});
+	}
 }
 
 void ChatMemento::setFromTopic(not_null<Data::ForumTopic*> topic) {
@@ -4593,8 +4599,7 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 	// Custom initial scroll for post comments, from "Discussion started".
 	if (!memento->highlightId()
 		&& _repliesRoot
-		&& _repliesRoot->isDiscussionPost()
-		&& _replies->computeInboxReadTillFull() == MsgId(1)) {
+		&& _repliesRoot->isDiscussionPost()) {
 		_inner->overrideInitialScroll([=] {
 			const auto divider = _replies ? _replies->divider() : nullptr;
 			if (!divider) {
