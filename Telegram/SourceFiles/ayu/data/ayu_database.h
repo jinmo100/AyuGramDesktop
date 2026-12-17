@@ -14,11 +14,11 @@
 
 #include <QtCore/QString>
 
-class SchemaVersion
-{
+class SchemaVersion {
 public:
-	int id;
-	int version;
+	int id = 0;
+	int version = 0;
+
 };
 
 namespace AyuDatabase {
@@ -29,24 +29,37 @@ inline constexpr auto kTopPostsStorageLimit = 3000;
 void initialize();
 
 void addEditedMessage(const EditedMessage &message);
-std::vector<EditedMessage> getEditedMessages(ID userId, ID dialogId, ID messageId, ID minId, ID maxId, int totalLimit);
-bool hasRevisions(ID userId, ID dialogId, ID messageId);
+[[nodiscard]] std::vector<EditedMessage> getEditedMessages(
+	ID userId,
+	ID dialogId,
+	ID messageId,
+	ID minId,
+	ID maxId,
+	int totalLimit);
+[[nodiscard]] bool hasRevisions(ID userId, ID dialogId, ID messageId);
+void removeEditedMessage(ID fakeId);
 
 void addDeletedMessage(const DeletedMessage &message);
-std::vector<DeletedMessage> getDeletedMessages(ID userId, ID dialogId, ID topicId, ID minId, ID maxId, int totalLimit, const std::string &searchQuery = "");
-bool hasDeletedMessages(ID userId, ID dialogId, ID topicId);
+[[nodiscard]] std::vector<DeletedMessage> getDeletedMessages(
+	ID userId,
+	ID dialogId,
+	ID topicId,
+	ID minId,
+	ID maxId,
+	int totalLimit,
+	const std::string &searchQuery = std::string());
+[[nodiscard]] bool hasDeletedMessages(ID userId, ID dialogId, ID topicId);
 void removeDeletedMessage(ID userId, ID dialogId, ID messageId);
 void clearDeletedMessages(ID userId, ID dialogId, ID topicId);
 
-std::vector<RegexFilter> getAllRegexFilters();
-RegexFilter getById(std::vector<char> id);
-std::vector<RegexFilter> getShared();
-std::vector<RegexFilter> getByDialogId(ID dialogId);
-std::vector<RegexFilterGlobalExclusion> getAllFiltersExclusions();
-std::vector<RegexFilter> getExcludedByDialogId(ID dialogId);
+[[nodiscard]] std::vector<RegexFilter> getAllRegexFilters();
+[[nodiscard]] RegexFilter getById(std::vector<char> id);
+[[nodiscard]] std::vector<RegexFilter> getShared();
+[[nodiscard]] std::vector<RegexFilter> getByDialogId(ID dialogId);
+[[nodiscard]] std::vector<RegexFilterGlobalExclusion> getAllFiltersExclusions();
+[[nodiscard]] std::vector<RegexFilter> getExcludedByDialogId(ID dialogId);
 
-int getCount();
-
+[[nodiscard]] int getCount();
 
 void addRegexFilter(const RegexFilter &filter);
 void addRegexExclusion(const RegexFilterGlobalExclusion &exclusion);
@@ -60,8 +73,8 @@ void deleteExclusion(ID dialogId, std::vector<char> filterId);
 void deleteAllFilters();
 void deleteAllExclusions();
 
-bool hasFilters();
-bool hasPerDialogFilters();
+[[nodiscard]] bool hasFilters();
+[[nodiscard]] bool hasPerDialogFilters();
 
 enum class TopPostsSortOrder {
 	Reactions,
@@ -125,4 +138,4 @@ int getChannelTopPostsMaxMessageId(ID channelId);
 
 void moveCurrentDatabase();
 
-}
+} // namespace AyuDatabase

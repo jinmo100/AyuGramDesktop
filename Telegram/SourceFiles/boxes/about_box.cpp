@@ -15,17 +15,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/version.h"
 #include "lang/lang_keys.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/text_utilities.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/wrap/vertical_layout.h"
-#include "styles/style_layers.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_channel_earn.h"
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
+#include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_premium.h"
 #include "styles/style_settings.h"
@@ -34,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QClipboard>
 
 // AyuGram includes
+#include "data/data_chat_participant_status.h"
 #include "window/window_session_controller.h"
 #include "window/window_session_controller_link_info.h"
 
@@ -43,11 +45,11 @@ namespace {
 rpl::producer<TextWithEntities> Text() {
 	return tr::lng_about_text2(
 		lt_gpl_link,
-		rpl::single(Ui::Text::Link(
+		rpl::single(tr::link(
 			"GNU GPL",
 			"https://github.com/AyuGram/AyuGramDesktop/blob/dev/LICENSE")),
 		lt_github_link,
-		rpl::single(Ui::Text::Link(
+		rpl::single(tr::link(
 			"GitHub",
 			"https://github.com/AyuGram/AyuGramDesktop")),
 		tr::marked);
@@ -55,7 +57,9 @@ rpl::producer<TextWithEntities> Text() {
 
 } // namespace
 
-void AboutBox(not_null<Ui::GenericBox*> box, Window::SessionController* controller) {
+void AboutBox(
+		not_null<Ui::GenericBox*> box,
+		Window::SessionController *controller) {
 	box->setTitle(rpl::single(u"AyuGram Desktop"_q));
 
 	auto layout = box->verticalLayout();
@@ -95,15 +99,17 @@ void AboutBox(not_null<Ui::GenericBox*> box, Window::SessionController* controll
 		File::OpenUrl(Core::App().changelogLink());
 	});
 #else
-	box->addLeftButton(
-		rpl::single(QString("@AyuGramReleases")),
-		[box, controller]
-		{
+	if (controller) {
+		const auto weak = base::make_weak(controller);
+		box->addLeftButton(rpl::single(u"@AyuGramReleases"_q), [=] {
 			box->closeBox();
-			controller->showPeerByLink(Window::PeerByLinkInfo{
-				.usernameOrId = QString("ayugramreleases"),
-			});
+			if (const auto strong = weak.get()) {
+				strong->showPeerByLink(Window::PeerByLinkInfo{
+					.usernameOrId = u"ayugramreleases"_q,
+				});
+			}
 		});
+	}
 #endif
 
 	box->setWidth(st::aboutWidth);
@@ -307,4 +313,3 @@ void ArchiveHintBox(
 		box->addButton(std::move(button));
 	}
 }
-

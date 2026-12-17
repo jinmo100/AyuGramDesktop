@@ -7,9 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_bottom_controls.h"
 
+#include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "boxes/star_gift_box.h"
 #include "chat_helpers/message_field.h"
+#include "data/notify/data_notify_settings.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat_participant_status.h"
@@ -20,19 +22,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/notify/data_notify_settings.h"
+#include "history/view/controls/compose_controls_common.h"
+#include "history/view/controls/history_view_channel_bar.h"
 #include "history/history.h"
 #include "history/history_item_helpers.h"
-#include "history/view/controls/compose_controls_common.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/buttons.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
-#include "ui/widgets/buttons.h"
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+#include "ayu/utils/telegram_helpers.h"
+
 
 namespace HistoryView {
 
@@ -151,6 +160,7 @@ void BottomControls::updateControlsVisibility() {
 		toggleOne(_joinChannel.get());
 		toggleOne(_joinGroup.get());
 		toggleOne(_muteUnmute.get());
+		toggleOne(_discuss.get());
 		toggleOne(_botStart.get());
 		toggleOne(_unblock.get());
 	};
@@ -165,8 +175,11 @@ void BottomControls::updateControlsVisibility() {
 		} else if (isJoinGroup()) {
 			toggle(_joinGroup.get());
 		} else if (isMuteUnmute()) {
-			toggle(_muteUnmute.get());
+			toggle(hasDiscussionGroup()
+				? _discuss.get()
+				: static_cast<Ui::FlatButton*>(_muteUnmute.get()));
 		} else if (isBotStart()) {
+			refreshBotStartText();
 			toggle(_botStart.get());
 		} else {
 			toggle(nullptr);
@@ -189,6 +202,13 @@ bool BottomControls::isButtonActive() const {
 		return isJoinGroup();
 	}
 	return false;
+}
+
+bool BottomControls::isMuteUnmuteHidden() const {
+	return !isButtonActive()
+		&& isMuteUnmutePeer()
+		&& (AyuSettings::getInstance().channelBottomButton()
+			== ChannelBottomButton::Hidden);
 }
 
 bool BottomControls::botStartShown() const {
@@ -227,19 +247,23 @@ void BottomControls::setupButtons() {
 	if (_mode == BottomControlsMode::History) {
 		_unblock = std::make_unique<Ui::FlatButton>(
 			this,
-			tr::lng_unblock_button(tr::now).toUpper(),
+			tr::lng_unblock_button(tr::now, tr::upper),
 			st::historyUnblock);
 		_botStart = std::make_unique<Ui::FlatButton>(
 			this,
-			tr::lng_bot_start(tr::now).toUpper(),
+			tr::lng_bot_start(tr::now, tr::upper),
 			st::historyComposeButton);
-		_joinChannel = std::make_unique<Ui::FlatButton>(
+		_joinChannel = std::make_unique<ChannelBarButton>(
 			this,
-			tr::lng_profile_join_channel(tr::now).toUpper(),
+			tr::lng_profile_join_channel(tr::now, tr::upper),
 			st::historyComposeButton);
-		_muteUnmute = std::make_unique<Ui::FlatButton>(
+		_muteUnmute = std::make_unique<ChannelBarButton>(
 			this,
-			tr::lng_channel_mute(tr::now).toUpper(),
+			tr::lng_channel_mute(tr::now, tr::upper),
+			st::historyComposeButton);
+		_discuss = std::make_unique<Ui::FlatButton>(
+			this,
+			tr::ayu_ChannelBottomButtonDiscuss(tr::now, tr::upper),
 			st::historyComposeButton);
 		_reportMessages = std::make_unique<Ui::FlatButton>(
 			this,
@@ -249,18 +273,47 @@ void BottomControls::setupButtons() {
 		_botStart->hide();
 		_joinChannel->hide();
 		_muteUnmute->hide();
+		_discuss->hide();
 		_reportMessages->hide();
 		_unblock->setClickedCallback([=] {
 			_actionRequests.fire(BottomControlsAction::Unblock);
 		});
-		_botStart->setClickedCallback([=] {
-			_actionRequests.fire(BottomControlsAction::BotStart);
+		_botStart->setAcceptBoth(true);
+		_botStart->clicks(
+		) | rpl::on_next([=](Qt::MouseButton button) {
+			if (button == Qt::LeftButton) {
+				_actionRequests.fire(BottomControlsAction::BotStart);
+			} else if (button == Qt::RightButton && isBotStart()) {
+				const auto info = _peer->asUser()->botInfo.get();
+				if (!info->startToken.isEmpty()) {
+					info->startToken = QString();
+					_peer->session().changes().peerUpdated(
+						_peer,
+						Data::PeerUpdate::Flag::BotStartToken);
+					updateControlsVisibility();
+				}
+			}
+		}, _botStart->lifetime());
+		_discuss->setClickedCallback([=] {
+			const auto channel = _peer->asChannel();
+			const auto chat = channel ? channel->discussionLink() : nullptr;
+			if (chat) {
+				_controller->showPeerHistory(
+					chat,
+					Window::SectionShow::Way::Forward);
+			}
 		});
 		_joinChannel->setClickedCallback([=] {
-			_actionRequests.fire(BottomControlsAction::JoinChannel);
+			const auto show = _controller->uiShow();
+			if (!HandleChannelBarClick(_joinChannel.get(), _history, show)) {
+				_actionRequests.fire(BottomControlsAction::JoinChannel);
+			}
 		});
 		_muteUnmute->setClickedCallback([=] {
-			_actionRequests.fire(BottomControlsAction::MuteUnmute);
+			const auto show = _controller->uiShow();
+			if (!HandleChannelBarClick(_muteUnmute.get(), _history, show)) {
+				_actionRequests.fire(BottomControlsAction::MuteUnmute);
+			}
 		});
 		_reportMessages->setClickedCallback([=] {
 			_actionRequests.fire(BottomControlsAction::Report);
@@ -424,6 +477,25 @@ void BottomControls::setupPeerUpdates() {
 		refreshMuteUnmuteText();
 		updateControlsVisibility();
 	}, lifetime());
+	if (_peer->isBroadcast()) {
+		Api::NewsAvailableValue(
+			&_peer->session()
+		) | rpl::skip(1) | rpl::on_next([=] {
+			refreshJoinChannelText();
+			refreshMuteUnmuteText();
+		}, lifetime());
+		_peer->session().changes().peerUpdates(
+			_peer,
+			Data::PeerUpdate::Flag::DiscussionLink
+		) | rpl::on_next([=] {
+			updateControlsVisibility();
+		}, lifetime());
+	}
+	AyuSettings::getInstance().channelBottomButtonChanges(
+	) | rpl::on_next([=] {
+		refreshMuteUnmuteText();
+		updateControlsVisibility();
+	}, lifetime());
 }
 
 void BottomControls::refreshJoinChannelText() {
@@ -431,11 +503,7 @@ void BottomControls::refreshJoinChannelText() {
 		return;
 	}
 	if (const auto channel = _peer->asChannel()) {
-		_joinChannel->setText((channel->isBroadcast()
-			? tr::lng_profile_join_channel(tr::now)
-			: (channel->requestToJoin() && !channel->amCreator())
-			? tr::lng_profile_apply_to_join_group(tr::now)
-			: tr::lng_profile_join_group(tr::now)).toUpper());
+		UpdateJoinBarButton(_joinChannel.get(), channel);
 	}
 }
 
@@ -444,11 +512,11 @@ void BottomControls::refreshJoinGroupText() {
 		return;
 	}
 	if (const auto channel = _peer->asChannel()) {
-		_joinGroup->setText((channel->isBroadcast()
+		_joinGroup->setText(Ui::Text::Upper(channel->isBroadcast()
 			? tr::lng_profile_join_channel(tr::now)
 			: (channel->requestToJoin() && !channel->amCreator())
 			? tr::lng_profile_apply_to_join_group(tr::now)
-			: tr::lng_profile_join_group(tr::now)).toUpper());
+			: tr::lng_profile_join_group(tr::now)));
 	}
 	_canSendTexts = !isJoinGroup();
 }
@@ -457,20 +525,18 @@ void BottomControls::refreshUnblockText() {
 	if (!_unblock) {
 		return;
 	}
-	_unblock->setText(((_peer->isUser()
+	_unblock->setText(Ui::Text::Upper((_peer->isUser()
 		&& _peer->asUser()->isBot()
 		&& !_peer->asUser()->isSupport())
 			? tr::lng_restart_button(tr::now)
-			: tr::lng_unblock_button(tr::now)).toUpper());
+			: tr::lng_unblock_button(tr::now)));
 }
 
 void BottomControls::refreshMuteUnmuteText() {
 	if (!_muteUnmute) {
 		return;
 	}
-	_muteUnmute->setText((_history->muted()
-		? tr::lng_channel_unmute(tr::now)
-		: tr::lng_channel_mute(tr::now)).toUpper());
+	UpdateMuteBarButton(_muteUnmute.get(), _history);
 }
 
 void BottomControls::refreshGiftToChannelShown() {
@@ -480,7 +546,8 @@ void BottomControls::refreshGiftToChannelShown() {
 	const auto channel = _peer->asChannel();
 	_giftToChannel->setVisible(channel
 		&& channel->isBroadcast()
-		&& channel->stargiftsAvailable());
+		&& channel->stargiftsAvailable()
+		&& isExteraPeer(getBareID(channel)));
 }
 
 void BottomControls::refreshDirectMessageShown() {
@@ -502,6 +569,17 @@ void BottomControls::refreshDirectMessageShown() {
 			}
 		});
 	}
+}
+
+void BottomControls::refreshBotStartText() {
+	const auto user = _peer->asUser();
+	const auto token = (user && user->botInfo)
+		? user->botInfo->startToken
+		: QString();
+	const auto start = tr::lng_bot_start(tr::now, tr::upper);
+	_botStart->setText(token.isEmpty()
+		? start
+		: u"%1 (%2)"_q.arg(start, token.left(20)));
 }
 
 void BottomControls::recomputeContentHeight() {
@@ -564,6 +642,12 @@ bool BottomControls::isJoinGroup() const {
 }
 
 bool BottomControls::isMuteUnmute() const {
+	return isMuteUnmutePeer()
+		&& (AyuSettings::getInstance().channelBottomButton()
+			!= ChannelBottomButton::Hidden);
+}
+
+bool BottomControls::isMuteUnmutePeer() const {
 	if (_mode != BottomControlsMode::History) {
 		return false;
 	}
@@ -571,6 +655,18 @@ bool BottomControls::isMuteUnmute() const {
 		|| (_peer->isGigagroup() && !Data::CanSendAnything(_peer))
 		|| _peer->isRepliesChat()
 		|| _peer->isVerifyCodes();
+}
+
+bool BottomControls::hasDiscussionGroup() const {
+	if (AyuSettings::getInstance().channelBottomButton()
+			!= ChannelBottomButton::DiscussWithFallback) {
+		return false;
+	}
+	const auto channel = _peer->asChannel();
+	return channel
+		&& channel->isBroadcast()
+		&& (channel->flags() & ChannelDataFlag::HasLink)
+		&& channel->discussionLink();
 }
 
 bool BottomControls::isReportMessages() const {
@@ -607,6 +703,9 @@ void BottomControls::resizeEvent(QResizeEvent *e) {
 	}
 	if (_muteUnmute) {
 		_muteUnmute->setGeometry(fullRect);
+	}
+	if (_discuss) {
+		_discuss->setGeometry(fullRect);
 	}
 	if (_reportMessages) {
 		_reportMessages->setGeometry(fullRect);

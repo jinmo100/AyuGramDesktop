@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "data/data_peer.h"
 #include "data/data_chat_participant_status.h"
+#include "data/data_peer.h"
 #include "data/data_peer_bot_commands.h"
 
 enum class ChatAdminRight;
@@ -96,7 +96,6 @@ public:
 	[[nodiscard]] bool isMigrated() const {
 		return (_migratedTo != nullptr);
 	}
-
 	[[nodiscard]] bool hasWelcomeMessages() const {
 		return flags() & ChatDataFlag::HasWelcomeMessages;
 	}

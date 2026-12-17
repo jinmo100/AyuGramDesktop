@@ -31,9 +31,9 @@ Core::Updates::Target V2Target;
 
 const char *PublicKey = "\
 -----BEGIN RSA PUBLIC KEY-----\n\
-MIGJAoGBAOIENxe1sfT2t7b+HUMpnT6RnN/sCqY0JjK7/1A/59daDc6i/K4023jw\n\
-Us+187Pa2VSaPh3kDywp9PfLDFgFiPTD9BsBvpaSK9p3zyG8k6an3+GbUTlUgmFv\n\
-eI0pg7vmceIl0Lcy9nndfEx27UQId3Y3dQTMuwwFYGtjJAMHNNq5AgMBAAE=\n\
+MIGJAoGBAMA4ViQrjkPZ9xj0lrer3r23JvxOnrtE8nI69XLGSr+sRERz9YnUptnU\n\
+BZpkIfKaRcl6XzNJiN28cVwO1Ui5JSa814UAiDHzWUqCaXUiUEQ6NmNTneiGx2sQ\n\
++9PKKlb8mmr3BB9A45ZNwLT6G9AK3+qkZLHojeSA+m84/a6GP4svAgMBAAE=\n\
 -----END RSA PUBLIC KEY-----\
 ";
 
@@ -48,7 +48,8 @@ w/CVnbwQOw0g5GBwwFV3r0uTTvy44xx8XXxk+Qknu4eBCsmrAFNnAgMBAAE=\n\
 #ifndef PACKER_DISABLE_PRIVATE
 extern const char *PrivateKey;
 extern const char *PrivateBetaKey;
-#include "packer_private.h" // RSA PRIVATE KEYS for update signing
+#include "../../../../DesktopPrivate/packer_private.h" // RSA PRIVATE KEYS for update signing
+#include "../../../../DesktopPrivate/alpha_private.h" // private key for alpha version file generation
 #else // PACKER_DISABLE_PRIVATE
 // V2 packing needs no DesktopPrivate keys: the empty stubs make the v1
 // path fail with a clear error instead of signing with a wrong key.
@@ -658,7 +659,7 @@ int main(int argc, char *argv[])
 			: targetwin64
 			? Arch::X64
 			: Arch::X86;
-#elif defined Q_OS_MAC
+#elif defined Q_OS_MACOS
 		V2Target.os = Os::Mac;
 		V2Target.arch = targetarmac ? Arch::Arm : Arch::X64;
 #else
@@ -701,7 +702,7 @@ int main(int argc, char *argv[])
 	if (files.isEmpty() || remove.isEmpty() || version <= 1016 || version > 999999999) {
 #ifdef Q_OS_WIN
 		cout << "Usage: Packer.exe -path {file} -version {version} OR Packer.exe -path {dir} -version {version}\n";
-#elif defined Q_OS_MAC
+#elif defined Q_OS_MACOS
 		cout << "Usage: Packer.app -path {file} -version {version} OR Packer.app -path {dir} -version {version}\n";
 #else
 		cout << "Usage: Packer -path {file} -version {version} OR Packer -path {dir} -version {version}\n";
@@ -1012,7 +1013,7 @@ int main(int argc, char *argv[])
 	RSA_free(pbKey);
 #ifdef Q_OS_WIN
 	QString outName((targetwinarm ? QString("tarm64upd%1") : targetwin64 ? QString("tx64upd%1") : QString("tupdate%1")).arg(AlphaVersion ? AlphaVersion : version));
-#elif defined Q_OS_MAC
+#elif defined Q_OS_MACOS
 	QString outName((targetarmac ? QString("tarmacupd%1") : QString("tmacupd%1")).arg(AlphaVersion ? AlphaVersion : version));
 #else
 	QString outName(QString("tlinuxupd%1").arg(AlphaVersion ? AlphaVersion : version));
