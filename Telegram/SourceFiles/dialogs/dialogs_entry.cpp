@@ -30,6 +30,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_dialogs.h" // st::dialogsTextWidthMin
 
+// AyuGram includes
+#include "ayu/features/local_pin/local_pin.h"
+
+
 namespace Dialogs {
 namespace {
 
@@ -248,7 +252,18 @@ int Entry::lookupPinnedIndex(FilterId filterId) const {
 
 uint64 Entry::computeSortPosition(FilterId filterId) const {
 	const auto index = lookupPinnedIndex(filterId);
-	return index ? PinnedDialogPos(index) : _sortKeyByDate;
+	if (index) {
+		return PinnedDialogPos(index);
+	} else if (!filterId && !folder()) {
+		if (const auto history = asHistory()) {
+			if (const auto key = AyuFeatures::LocalPin::TrySortKey(
+					session(),
+					history->peer->id.value)) {
+				return *key;
+			}
+		}
+	}
+	return _sortKeyByDate;
 }
 
 bool Entry::hasUnreadUnmutedForSort() const {

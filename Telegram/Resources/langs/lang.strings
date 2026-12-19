@@ -10112,3 +10112,5 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_TopPostsSyncFailed" = "Sync failed.";
 "ayu_TopPostsSyncError" = "Sync error: {error}";
 "ayu_TopPostsCacheCleared" = "Channel cache cleared.\nClick Rescan to analyze again.";
+"ayu_PinLocally" = "Pin locally";
+"ayu_UnpinLocally" = "Unpin locally";

@@ -148,6 +148,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/features/forward/ayu_forward.h"
+#include "ayu/features/local_pin/local_pin.h"
 #include "ayu/ui/context_menu/context_menu.h"
 #include "ayu/utils/qt_key_modifiers_extended.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -320,6 +321,7 @@ private:
 
 	void addHidePromotion();
 	void addTogglePin();
+	void addToggleLocalPin();
 	void addToggleMuteSubmenu(bool addSeparator);
 	void addSupportInfo();
 	void addInfo();
@@ -603,6 +605,49 @@ void Filler::addTogglePin() {
 		(entry->isPinnedDialog(filterId)
 			? &st::menuIconUnpin
 			: &st::menuIconPin));
+}
+
+void Filler::addToggleLocalPin() {
+	if (_request.section != Section::ContextMenu
+		|| _request.filterId
+		|| _sublist
+		|| _topic
+		|| _folder
+		|| !_peer) {
+		return;
+	}
+	const auto history = _request.key.history();
+	if (!history
+		|| !history->folderKnown()
+		|| history->folder()
+		|| history->fixedOnTopIndex()) {
+		return;
+	}
+	const auto community = _peer->asChannel();
+	if (community
+		&& community->isCommunity()
+		&& !community->collapsedInDialogs()) {
+		return;
+	} else if (InsideCollapsedCommunity(history)) {
+		return;
+	}
+	const auto pinned = AyuFeatures::LocalPin::IsPinned(
+		_peer->session(),
+		_peer->id.value);
+	const auto controller = _controller;
+	const auto weak = base::make_weak(history);
+	_addAction(
+		pinned
+			? tr::ayu_UnpinLocally(tr::now)
+			: tr::ayu_PinLocally(tr::now),
+		[=] {
+			if (const auto strong = weak.get()) {
+				if (AyuFeatures::LocalPin::Toggle(strong)) {
+					controller->content()->dialogsToUp();
+				}
+			}
+		},
+		pinned ? &st::menuIconUnpin : &st::menuIconPin);
 }
 
 void Filler::addToggleMuteSubmenu(bool addSeparator) {
@@ -1969,6 +2014,7 @@ void Filler::fillContextMenuActions() {
 	addHidePromotion();
 	addToggleArchive();
 	addTogglePin();
+	addToggleLocalPin();
 	if (ViewProfileInChatsListContextMenu.value()) {
 		addInfo();
 	}

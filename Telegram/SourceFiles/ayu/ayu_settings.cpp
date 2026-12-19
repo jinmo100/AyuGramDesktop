@@ -554,6 +554,48 @@ void AyuSettings::removeShadowBan(int64 id) {
 	}
 }
 
+std::optional<uint64> AyuSettings::localPinnedDialogOrder(
+		uint64 userId,
+		uint64 peerId) const {
+	const auto account = _localPinnedDialogs.find(userId);
+	if (account == end(_localPinnedDialogs)) {
+		return std::nullopt;
+	}
+	const auto peer = account->second.find(peerId);
+	return (peer != end(account->second))
+		? std::make_optional(peer->second)
+		: std::nullopt;
+}
+
+void AyuSettings::setLocalPinnedDialog(
+		uint64 userId,
+		uint64 peerId,
+		bool pinned) {
+	auto &peers = _localPinnedDialogs[userId];
+	const auto i = peers.find(peerId);
+	if (pinned) {
+		if (i != end(peers)) {
+			return;
+		}
+		auto next = uint64(0);
+		for (const auto &entry : peers) {
+			if (entry.second > next) {
+				next = entry.second;
+			}
+		}
+		peers.emplace(peerId, next + 1);
+	} else {
+		if (i == end(peers)) {
+			return;
+		}
+		peers.erase(i);
+		if (peers.empty()) {
+			_localPinnedDialogs.erase(userId);
+		}
+	}
+	save();
+}
+
 void AyuSettings::validate() {
 	AyuSettings defaults;
 	auto modified = false;
@@ -1179,9 +1221,18 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 	for (const auto &[key, value] : s._ghostAccounts) {
 		ghostAccounts[std::to_string(key)] = *value;
 	}
+	auto localPinnedDialogs = nlohmann::json::object();
+	for (const auto &[userId, peers] : s._localPinnedDialogs) {
+		auto account = nlohmann::json::object();
+		for (const auto &[peerId, order] : peers) {
+			account[std::to_string(peerId)] = order;
+		}
+		localPinnedDialogs[std::to_string(userId)] = std::move(account);
+	}
 
 	j = nlohmann::json{
 		{"ghostModeSettings", ghostAccounts},
+		{"localPinnedDialogs", localPinnedDialogs},
 		{"useGlobalGhostMode", s._useGlobalGhostMode.current()},
 		{"saveDeletedMessages", s._saveDeletedMessages.current()},
 		{"saveMessagesHistory", s._saveMessagesHistory.current()},
@@ -1296,6 +1347,36 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 				account = std::make_unique<GhostModeAccountSettings>();
 			}
 			from_json(value, *account);
+		}
+	}
+
+	const auto localPinnedDialogs = j.find("localPinnedDialogs");
+	if (localPinnedDialogs != j.end() && localPinnedDialogs->is_object()) {
+		for (const auto &[key, value] : localPinnedDialogs->items()) {
+			auto ok = false;
+			const auto userId = QString::fromStdString(key).toULongLong(&ok);
+			if (!ok || !value.is_object()) {
+				continue;
+			}
+			auto &peers = s._localPinnedDialogs[userId];
+			for (const auto &[peerKey, orderValue] : value.items()) {
+				auto peerOk = false;
+				const auto peerId = QString::fromStdString(peerKey)
+					.toULongLong(&peerOk);
+				if (!peerOk) {
+					continue;
+				}
+				try {
+					const auto order = orderValue.get<uint64>();
+					if (order) {
+						peers[peerId] = order;
+					}
+				} catch (...) {
+				}
+			}
+			if (peers.empty()) {
+				s._localPinnedDialogs.erase(userId);
+			}
 		}
 	}
 

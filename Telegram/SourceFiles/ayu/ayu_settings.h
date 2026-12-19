@@ -13,6 +13,7 @@
 #include "rpl/variable.h"
 
 #include <map>
+#include <optional>
 #include <unordered_set>
 
 namespace Main {
@@ -308,6 +309,11 @@ public:
 	void removeShadowBan(int64 id);
 	[[nodiscard]] bool isShadowBanned(const int64 id) const { return _shadowBanIds.contains(id); }
 	[[nodiscard]] const std::unordered_set<int64> &shadowBanIds() const { return _shadowBanIds; }
+
+	[[nodiscard]] std::optional<uint64> localPinnedDialogOrder(
+		uint64 userId,
+		uint64 peerId) const;
+	void setLocalPinnedDialog(uint64 userId, uint64 peerId, bool pinned);
 
 	void validate();
 
@@ -692,6 +698,7 @@ private:
 	rpl::variable<bool> _saveMessagesHistory = true;
 	rpl::variable<bool> _saveForBots = false;
 	std::unordered_set<int64> _shadowBanIds;
+	std::map<uint64, std::map<uint64, uint64>> _localPinnedDialogs;
 	rpl::variable<bool> _filtersEnabled = false;
 	rpl::variable<bool> _filtersEnabledInChats = false;
 	rpl::variable<bool> _hideFromBlocked = false;
