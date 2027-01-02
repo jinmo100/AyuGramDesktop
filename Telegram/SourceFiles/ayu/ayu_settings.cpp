@@ -13,6 +13,7 @@
 #include "ayu/ayu_ui_settings.h"
 #include "ayu/ayu_worker.h"
 #include "core/application.h"
+#include "core/launcher.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "platform/platform_translate_provider.h"
@@ -465,7 +466,7 @@ void AyuSettings::load() {
 		}
 	}
 
-	if (cGhost()) {
+	if (Core::Launcher::Instance().launchRequest().options.ghost) {
 		auto &ghost = AyuSettings::ghost();
 		ghost._sendReadMessages = false;
 		ghost._sendReadStories = false;
